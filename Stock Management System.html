@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>WDIO Enterprise Stock Ledger | Persistent Data & Smart Filters</title>
+    <!-- Bootstrap 5 + Icons + Chart.js + SheetJS + jsPDF + html2canvas + Datalabels -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0/dist/chartjs-plugin-datalabels.min.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        :root { --wdio-primary: #0B3B5F; --wdio-gold: #D4AF37; }
+        body { background: #eef2f9; font-family: 'Inter', system-ui, sans-serif; }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;400;600;700;800&display=swap');
+        .card-premium { background: white; border-radius: 1.5rem; border: none; box-shadow: 0 12px 28px rgba(0,0,0,0.05); transition: 0.2s; }
+        .stat-card { background: white; border-radius: 1.25rem; border-left: 5px solid; transition: 0.2s; cursor: default; box-shadow: 0 2px 8px rgba(0,0,0,0.03); }
+        .stat-card:hover { transform: translateY(-3px); box-shadow: 0 20px 30px -12px rgba(0,0,0,0.1); }
+        .filter-section { background: white; border-radius: 1.25rem; padding: 1.25rem 1.5rem; margin-bottom: 1.75rem; box-shadow: 0 4px 12px rgba(0,0,0,0.03); }
+        .badge-in { background: #e0f2e9; color: #0a5c2e; padding: 0.35rem 0.9rem; border-radius: 2rem; font-weight: 600; }
+        .badge-out { background: #ffe6e5; color: #b91c1c; padding: 0.35rem 0.9rem; border-radius: 2rem; font-weight: 600; }
+        .action-icon { font-size: 1.2rem; margin: 0 4px; cursor: pointer; transition: 0.15s; opacity: 0.7; }
+        .action-icon:hover { opacity: 1; transform: scale(1.08); }
+        .kpi-value { font-size: 1.85rem; font-weight: 800; letter-spacing: -0.02em; }
+        .chart-card { background: white; border-radius: 1.2rem; padding: 1rem; box-shadow: 0 4px 12px rgba(0,0,0,0.05); height: 100%; }
+        .org-header { background: linear-gradient(135deg, var(--wdio-primary) 0%, #1a4d7a 100%); border-radius: 1.5rem; padding: 0.75rem 1.5rem; color: white; }
+        .nav-pills-custom .nav-link { border-radius: 2rem; padding: 0.55rem 1.5rem; font-weight: 500; color: #4a5b6e; }
+        .nav-pills-custom .nav-link.active { background: var(--wdio-primary); color: white; }
+        .total-row { background: #f1f4f9 !important; font-weight: 800; border-top: 2px solid #dee2e6; }
+        .btn-export { border-radius: 2rem; padding: 0.4rem 1.2rem; margin-left: 0.5rem; }
+        .low-stock-badge { background: #ffebee; color: #c62828; border-radius: 20px; padding: 0.2rem 0.7rem; font-size: 0.75rem; font-weight: 600; }
+        @media (max-width: 768px) { .kpi-value { font-size: 1.4rem; } }
+        .alert-card { background: #fff8e7; border-left: 4px solid #ff9800; border-radius: 1rem; }
+    </style>
+</head>
+<body class="p-3 p-md-4">
+
+<div class="container-xxl px-lg-3">
+    <!-- WDIO Header with tools -->
+    <div class="org-header d-flex flex-wrap justify-content-between align-items-center mb-4">
+        <div><h2 class="fw-bold mb-0"><i class="bi bi-building me-2"></i>Watan Development & Initiative Organization (WDIO)</h2><p class="mb-0 opacity-75 small">Persistent Stock Ledger · Smart Filter KPIs · Full Audit Trail</p></div>
+        <div class="mt-2 mt-sm-0">
+            <button class="btn btn-light rounded-pill shadow-sm px-3 me-2" data-bs-toggle="modal" data-bs-target="#addTransactionModal"><i class="bi bi-plus-circle"></i> New Transaction</button>
+            <div class="btn-group" role="group">
+                <button class="btn btn-outline-light rounded-pill" id="exportExcelBtn"><i class="bi bi-file-earmark-excel"></i> Excel</button>
+                <button class="btn btn-outline-light rounded-pill" id="exportPdfBtn"><i class="bi bi-file-earmark-pdf"></i> PDF</button>
+                <button class="btn btn-outline-light rounded-pill" id="importExcelTrigger"><i class="bi bi-upload"></i> Import</button>
+                <button class="btn btn-outline-light rounded-pill" id="resetDbBtn" title="Reset to sample data"><i class="bi bi-arrow-counterclockwise"></i> Reset</button>
+                <input type="file" id="importExcelFile" accept=".xlsx, .xls, .csv" style="display:none" />
+            </div>
+        </div>
+    </div>
+
+    <!-- KPI Dashboard (filter-responsive) -->
+    <div class="row g-4 mb-4">
+        <div class="col-md-6 col-lg-3"><div class="stat-card h-100 p-3 d-flex align-items-center" style="border-left-color:#0d6efd"><div class="rounded-circle bg-primary bg-opacity-10 p-3 me-3"><i class="bi bi-cubes fs-3 text-primary"></i></div><div><span class="text-secondary text-uppercase small fw-semibold">Unique Items (filtered)</span><div class="kpi-value" id="totalUniqueItems">0</div></div></div></div>
+        <div class="col-md-6 col-lg-3"><div class="stat-card h-100 p-3 d-flex align-items-center" style="border-left-color:#198754"><div class="rounded-circle bg-success bg-opacity-10 p-3 me-3"><i class="bi bi-arrow-repeat fs-3 text-success"></i></div><div><span class="text-secondary text-uppercase small fw-semibold">Transactions (filtered)</span><div class="kpi-value" id="totalTransactionsCount">0</div></div></div></div>
+        <div class="col-md-6 col-lg-3"><div class="stat-card h-100 p-3 d-flex align-items-center" style="border-left-color:#0dcaf0"><div class="rounded-circle bg-info bg-opacity-10 p-3 me-3"><i class="bi bi-arrow-down-circle fs-3 text-info"></i></div><div><span class="text-secondary text-uppercase small fw-semibold">Total IN Qty (filtered)</span><div class="kpi-value" id="totalInQty">0</div></div></div></div>
+        <div class="col-md-6 col-lg-3"><div class="stat-card h-100 p-3 d-flex align-items-center" style="border-left-color:#fd7e14"><div class="rounded-circle bg-warning bg-opacity-10 p-3 me-3"><i class="bi bi-arrow-up-circle fs-3 text-warning"></i></div><div><span class="text-secondary text-uppercase small fw-semibold">Total OUT Qty (filtered)</span><div class="kpi-value" id="totalOutQty">0</div></div></div></div>
+    </div>
+
+    <!-- Low Stock Alert Widget (additional richness) -->
+    <div class="alert-card mb-4 p-3 d-flex justify-content-between align-items-center flex-wrap" id="lowStockAlertContainer">
+        <div><i class="bi bi-exclamation-triangle-fill text-warning me-2"></i> <strong>Low Stock Watch</strong> <span class="ms-2" id="lowStockMsg">Checking items...</span></div>
+        <a href="#masterPane" class="btn btn-sm btn-outline-warning rounded-pill" data-bs-toggle="pill">Manage Items</a>
+    </div>
+
+    <!-- Tabs -->
+    <ul class="nav nav-pills nav-pills-custom mb-4" id="mainTabs" role="tablist">
+        <li class="nav-item"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#ledgerPane"><i class="bi bi-journal-code"></i> Stock Transaction Ledger</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#summaryPane"><i class="bi bi-pie-chart-fill"></i> Analytics & Charts</button></li>
+        <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#masterPane"><i class="bi bi-database"></i> Master Catalog</button></li>
+    </ul>
+
+    <div class="tab-content">
+        <!-- LEDGER PANEL -->
+        <div class="tab-pane fade show active" id="ledgerPane">
+            <div class="filter-section">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-3"><label class="small fw-bold">🔍 Search (Item/Project)</label><input type="text" class="form-control rounded-pill" id="searchLedger" placeholder="Item / Project / Dept"></div>
+                    <div class="col-md-2"><label class="small fw-bold">Type</label><select class="form-select rounded-pill" id="typeFilter"><option value="all">All</option><option value="IN">IN</option><option value="OUT">OUT</option></select></div>
+                    <div class="col-md-2"><label class="small fw-bold">Item</label><select class="form-select rounded-pill" id="itemFilterLedger"><option value="all">All Items</option></select></div>
+                    <div class="col-md-2"><label class="small fw-bold">Project</label><select class="form-select rounded-pill" id="projectFilter"><option value="all">All Projects</option></select></div>
+                    <div class="col-md-2"><label class="small fw-bold">Department</label><select class="form-select rounded-pill" id="deptFilterSelect"><option value="all">All Depts</option></select></div>
+                    <div class="col-md-1"><button class="btn btn-outline-secondary rounded-pill w-100" id="resetLedgerBtn"><i class="bi bi-arrow-repeat"></i> Reset</button></div>
+                </div>
+            </div>
+            <div class="card-premium overflow-hidden">
+                <div class="table-responsive">
+                    <table class="table table-custom mb-0" id="ledgerTable">
+                        <thead class="table-light">
+                            <tr><th>Date</th><th>Item Name</th><th>Type</th><th>Quantity</th><th>Project</th><th>Department</th><th>Running Balance</th><th style="width:90px">Actions</th></tr>
+                        </thead>
+                        <tbody id="ledgerTableBody"></tbody>
+                        <tfoot id="ledgerTableFooter" class="fw-bold"></tfoot>
+                    </table>
+                </div>
+                <div class="d-flex justify-content-between align-items-center p-3 bg-light border-top"><small class="text-muted" id="ledgerInfoText"></small><span class="badge bg-secondary rounded-pill"><span id="filteredCountSpan">0</span> / <span id="totalTransSpan">0</span></span></div>
+            </div>
+        </div>
+
+        <!-- ANALYTICS PANEL -->
+        <div class="tab-pane fade" id="summaryPane">
+            <div class="row g-3 mb-4">
+                <div class="col-md-3"><div class="summary-stat-card p-3 text-center border-bottom border-3 border-primary"><h6 class="text-muted">Total Stock Units</h6><h2 class="fw-bold text-primary" id="summaryTotalUnits">0</h2></div></div>
+                <div class="col-md-3"><div class="summary-stat-card p-3 text-center border-bottom border-3 border-success"><h6 class="text-muted">Avg Balance/Item</h6><h2 class="fw-bold text-success" id="avgBalancePerItem">0</h2></div></div>
+                <div class="col-md-3"><div class="summary-stat-card p-3 text-center border-bottom border-3 border-danger"><h6 class="text-muted">Critical (≤10)</h6><h2 class="fw-bold text-danger" id="criticalItemsCount">0</h2></div></div>
+                <div class="col-md-3"><div class="summary-stat-card p-3 text-center border-bottom border-3 border-purple"><h6 class="text-muted">Healthy (≥50)</h6><h2 class="fw-bold text-info" id="healthyItemsCount">0</h2></div></div>
+            </div>
+            <div class="row g-4 mb-4">
+                <div class="col-md-6"><div class="chart-card"><canvas id="stockBalancePieChart" height="230"></canvas><div class="text-center mt-2 fw-semibold">📦 Stock Distribution (Balance per Item)</div></div></div>
+                <div class="col-md-6"><div class="chart-card"><canvas id="stockHealthDoughnutChart" height="230"></canvas><div class="text-center mt-2 fw-semibold">🩺 Stock Health Status</div></div></div>
+            </div>
+            <div class="row g-4 mb-4">
+                <div class="col-md-12"><div class="chart-card"><canvas id="topItemsHorizontalChart" height="230"></canvas><div class="text-center mt-2 fw-semibold">🏆 Top 5 Items by Balance (with values)</div></div></div>
+            </div>
+            <div class="card-premium mt-3"><div class="card-body p-0"><div class="table-responsive"><table class="table table-custom"><thead class="table-light"><tr><th>Item Name</th><th>Total IN</th><th>Total OUT</th><th>Current Balance</th><th>Health</th></tr></thead><tbody id="summaryTableBody"></tbody></table></div></div></div>
+        </div>
+
+        <!-- MASTER CATALOG -->
+        <div class="tab-pane fade" id="masterPane">
+            <div class="row g-4">
+                <div class="col-md-4"><div class="card-premium h-100"><div class="card-header bg-transparent fw-bold border-0 pt-3">📦 Master Items <button class="btn btn-sm btn-primary rounded-pill float-end" data-bs-toggle="modal" data-bs-target="#addItemMasterModal"><i class="bi bi-plus"></i> Add</button></div><div class="card-body p-0"><table class="table table-sm"><tbody id="masterItemsList"></tbody></table></div></div></div>
+                <div class="col-md-4"><div class="card-premium h-100"><div class="card-header bg-transparent fw-bold border-0 pt-3">🏢 Projects <button class="btn btn-sm btn-primary rounded-pill float-end" data-bs-toggle="modal" data-bs-target="#addProjectModal"><i class="bi bi-plus"></i> Add</button></div><div class="card-body p-0"><table class="table table-sm"><tbody id="masterProjectsList"></tbody></table></div></div></div>
+                <div class="col-md-4"><div class="card-premium h-100"><div class="card-header bg-transparent fw-bold border-0 pt-3">🏛️ Departments <button class="btn btn-sm btn-primary rounded-pill float-end" data-bs-toggle="modal" data-bs-target="#addDeptModal"><i class="bi bi-plus"></i> Add</button></div><div class="card-body p-0"><table class="table table-sm"><tbody id="masterDeptsList"></tbody></table></div></div></div>
+            </div>
+        </div>
+    </div>
+    <footer class="text-center mt-5 pb-2 text-muted">© WDIO — Persistent Data Storage | All KPIs react to active filters | Auto-save after any change</footer>
+</div>
+
+<!-- Modals (Transaction, Master) -->
+<div class="modal fade" id="addTransactionModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content rounded-4"><div class="modal-header bg-primary text-white"><h5 class="modal-title"><i class="bi bi-plus-circle"></i> Stock Movement</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body p-4"><form id="transactionForm"><div class="row g-3"><div class="col-md-6"><label class="form-label fw-semibold">Date *</label><input type="date" class="form-control" id="transDate" required></div><div class="col-md-6"><label class="form-label fw-semibold">Item *</label><select class="form-select" id="transItem" required><option value="">Select Item</option></select></div><div class="col-md-4"><label>Type</label><select class="form-select" id="transType"><option value="IN">IN (Receive)</option><option value="OUT">OUT (Issue)</option></select></div><div class="col-md-4"><label>Quantity *</label><input type="number" class="form-control" id="transQty" min="1" value="1" required></div><div class="col-md-4"><label>Project</label><select class="form-select" id="transProject"><option value="">-- Select Project --</option></select></div><div class="col-md-6"><label>Department</label><select class="form-select" id="transDept"><option value="">-- Select Dept --</option></select></div><div class="col-md-6"><label>Remarks</label><input type="text" class="form-control" id="transRemark"></div></div><hr><div class="d-flex justify-content-end gap-2"><button type="button" class="btn btn-secondary rounded-pill" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-primary rounded-pill px-4">Save Transaction</button></div></form></div></div></div></div>
+<div class="modal fade" id="addItemMasterModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content rounded-4"><div class="modal-header bg-primary text-white"><h5 class="modal-title">New Master Item</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><input type="text" id="newItemName" class="form-control" placeholder="Item name"><div class="mt-3 text-end"><button class="btn btn-primary rounded-pill" id="confirmAddItemBtn">Add</button></div></div></div></div></div>
+<div class="modal fade" id="editItemMasterModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content rounded-4"><div class="modal-header bg-primary text-white"><h5 class="modal-title">Edit Item</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><input type="text" id="editItemNameInput" class="form-control"><input type="hidden" id="editItemOriginal"><div class="mt-3 text-end"><button class="btn btn-primary rounded-pill" id="confirmEditItemBtn">Update</button></div></div></div></div></div>
+<div class="modal fade" id="addProjectModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content rounded-4"><div class="modal-header bg-primary text-white"><h5 class="modal-title">Add Project</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><input type="text" id="newProjectName" class="form-control" placeholder="Project name"><div class="mt-3 text-end"><button class="btn btn-primary rounded-pill" id="confirmAddProjectBtn">Add</button></div></div></div></div></div>
+<div class="modal fade" id="addDeptModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content rounded-4"><div class="modal-header bg-primary text-white"><h5 class="modal-title">Add Department</h5><button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body"><input type="text" id="newDeptName" class="form-control" placeholder="Department name"><div class="mt-3 text-end"><button class="btn btn-primary rounded-pill" id="confirmAddDeptBtn">Add</button></div></div></div></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    // ---------- PERSISTENT DATA STORAGE ----------
+    const STORAGE_KEYS = { TRANSACTIONS: 'wdio_transactions', MASTER_ITEMS: 'wdio_items', MASTER_PROJECTS: 'wdio_projects', MASTER_DEPTS: 'wdio_depts', NEXT_ID: 'wdio_nextId' };
+    
+    // Default seed data
+    let masterItems = ["Biscuits", "Oil 5 liter", "Teacher kits", "Student kit", "Glass", "Solar Panel", "Laptop", "Water Bottle"];
+    let masterProjects = ["WFP", "UNDP", "UNICEF", "WHO", "GIZ", "WDIO Internal", "Ministry of Education"];
+    let masterDepartments = ["Construction", "Education", "Logistics", "Procurement", "Health", "Admin", "Finance", "Field Operations"];
+    let transactions = [
+        { id: 1, date: "2026-02-02", itemName: "Biscuits", type: "IN", quantity: 500, project: "WFP", department: "Logistics", remarks: "Bulk donation" },
+        { id: 2, date: "2026-02-03", itemName: "Student kit", type: "IN", quantity: 400, project: "UNICEF", department: "Education", remarks: "" },
+        { id: 3, date: "2026-02-05", itemName: "Biscuits", type: "OUT", quantity: 230, project: "WFP", department: "Education", remarks: "School feeding" },
+        { id: 4, date: "2026-02-10", itemName: "Solar Panel", type: "IN", quantity: 120, project: "UNDP", department: "Construction", remarks: "" },
+        { id: 5, date: "2026-02-12", itemName: "Solar Panel", type: "OUT", quantity: 45, project: "UNDP", department: "Construction", remarks: "" },
+        { id: 6, date: "2026-02-15", itemName: "Water Bottle", type: "IN", quantity: 2000, project: "WHO", department: "Health", remarks: "emergency" },
+        { id: 7, date: "2026-02-18", itemName: "Laptop", type: "IN", quantity: 15, project: "WDIO Internal", department: "Admin", remarks: "" },
+        { id: 8, date: "2026-02-20", itemName: "Student kit", type: "OUT", quantity: 120, project: "UNICEF", department: "Education", remarks: "" }
+    ];
+    let nextId = 9;
+    
+    function loadFromLocalStorage() {
+        const storedTrans = localStorage.getItem(STORAGE_KEYS.TRANSACTIONS);
+        if(storedTrans) transactions = JSON.parse(storedTrans);
+        const storedItems = localStorage.getItem(STORAGE_KEYS.MASTER_ITEMS);
+        if(storedItems) masterItems = JSON.parse(storedItems);
+        const storedProjects = localStorage.getItem(STORAGE_KEYS.MASTER_PROJECTS);
+        if(storedProjects) masterProjects = JSON.parse(storedProjects);
+        const storedDepts = localStorage.getItem(STORAGE_KEYS.MASTER_DEPTS);
+        if(storedDepts) masterDepartments = JSON.parse(storedDepts);
+        const storedNextId = localStorage.getItem(STORAGE_KEYS.NEXT_ID);
+        if(storedNextId) nextId = parseInt(storedNextId);
+        else nextId = Math.max(0, ...transactions.map(t=>t.id), 0) + 1;
+        syncMissingItemsFromTransactions(); // ensure master consistency
+    }
+    
+    function syncMissingItemsFromTransactions() {
+        let added = false;
+        transactions.forEach(t => { if(!masterItems.includes(t.itemName)) { masterItems.push(t.itemName); added = true; } });
+        if(added) saveAllData();
+    }
+    
+    function saveAllData() {
+        localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(transactions));
+        localStorage.setItem(STORAGE_KEYS.MASTER_ITEMS, JSON.stringify(masterItems));
+        localStorage.setItem(STORAGE_KEYS.MASTER_PROJECTS, JSON.stringify(masterProjects));
+        localStorage.setItem(STORAGE_KEYS.MASTER_DEPTS, JSON.stringify(masterDepartments));
+        localStorage.setItem(STORAGE_KEYS.NEXT_ID, nextId);
+    }
+    
+    function resetToSampleData() {
+        if(confirm("⚠️ Reset all data to factory sample? All current changes will be lost.")) {
+            masterItems = ["Biscuits", "Oil 5 liter", "Teacher kits", "Student kit", "Glass", "Solar Panel", "Laptop", "Water Bottle"];
+            masterProjects = ["WFP", "UNDP", "UNICEF", "WHO", "GIZ", "WDIO Internal", "Ministry of Education"];
+            masterDepartments = ["Construction", "Education", "Logistics", "Procurement", "Health", "Admin", "Finance", "Field Operations"];
+            transactions = [
+                { id: 1, date: "2026-02-02", itemName: "Biscuits", type: "IN", quantity: 500, project: "WFP", department: "Logistics", remarks: "Bulk donation" },
+                { id: 2, date: "2026-02-03", itemName: "Student kit", type: "IN", quantity: 400, project: "UNICEF", department: "Education", remarks: "" },
+                { id: 3, date: "2026-02-05", itemName: "Biscuits", type: "OUT", quantity: 230, project: "WFP", department: "Education", remarks: "School feeding" },
+                { id: 4, date: "2026-02-10", itemName: "Solar Panel", type: "IN", quantity: 120, project: "UNDP", department: "Construction", remarks: "" },
+                { id: 5, date: "2026-02-12", itemName: "Solar Panel", type: "OUT", quantity: 45, project: "UNDP", department: "Construction", remarks: "" },
+                { id: 6, date: "2026-02-15", itemName: "Water Bottle", type: "IN", quantity: 2000, project: "WHO", department: "Health", remarks: "emergency" },
+                { id: 7, date: "2026-02-18", itemName: "Laptop", type: "IN", quantity: 15, project: "WDIO Internal", department: "Admin", remarks: "" },
+                { id: 8, date: "2026-02-20", itemName: "Student kit", type: "OUT", quantity: 120, project: "UNICEF", department: "Education", remarks: "" }
+            ];
+            nextId = 9;
+            saveAllData();
+            fullRefresh();
+        }
+    }
+    
+    // Helper: get filtered transactions based on current filters (global ledgerFilters)
+    let ledgerFilters = { search: "", type: "all", item: "all", project: "all", department: "all" };
+    function getFilteredTransactionList() {
+        return transactions.filter(t => {
+            const searchLower = ledgerFilters.search.toLowerCase();
+            const matchSearch = !ledgerFilters.search || t.itemName.toLowerCase().includes(searchLower) || (t.project||"").toLowerCase().includes(searchLower) || (t.department||"").toLowerCase().includes(searchLower);
+            const matchType = ledgerFilters.type === "all" || t.type === ledgerFilters.type;
+            const matchItem = ledgerFilters.item === "all" || t.itemName === ledgerFilters.item;
+            const matchProject = ledgerFilters.project === "all" || t.project === ledgerFilters.project;
+            const matchDept = ledgerFilters.department === "all" || t.department === ledgerFilters.department;
+            return matchSearch && matchType && matchItem && matchProject && matchDept;
+        });
+    }
+    
+    function updateKPIs() {
+        let filtered = getFilteredTransactionList();
+        const uniqueItems = new Set(filtered.map(t => t.itemName)).size;
+        const totalIn = filtered.filter(t=>t.type==="IN").reduce((s,t)=>s+t.quantity,0);
+        const totalOut = filtered.filter(t=>t.type==="OUT").reduce((s,t)=>s+t.quantity,0);
+        document.getElementById("totalUniqueItems").innerText = uniqueItems;
+        document.getElementById("totalTransactionsCount").innerText = filtered.length;
+        document.getElementById("totalInQty").innerText = totalIn;
+        document.getElementById("totalOutQty").innerText = totalOut;
+        document.getElementById("totalTransSpan").innerText = transactions.length;
+        // Low stock alert logic (global)
+        const balances = computeItemBalances();
+        const lowStock = balances.filter(b => b.balance > 0 && b.balance <= 20);
+        const alertMsg = lowStock.length ? `${lowStock.map(l=>l.item).join(', ')} - balance ≤20 units` : "All stock levels are adequate ✅";
+        document.getElementById("lowStockMsg").innerHTML = lowStock.length ? `<span class="fw-bold">⚠️ ${lowStock.length} items low:</span> ${alertMsg}` : alertMsg;
+    }
+    
+    function computeRunningBalance(transArr, itemName, idx) {
+        let filtered = transArr.filter((t,i)=> t.itemName === itemName && i <= idx).sort((a,b)=>new Date(a.date)-new Date(b.date) || a.id-b.id);
+        return filtered.reduce((bal,t)=> bal + (t.type==="IN"? t.quantity : -t.quantity), 0);
+    }
+    function getLedgerWithBalance() { return transactions.map((t,idx) => ({ ...t, runningBalance: computeRunningBalance(transactions, t.itemName, idx) })); }
+    
+    function renderLedgerWithTotals() {
+        let full = getLedgerWithBalance();
+        let filtered = full.filter(t => {
+            return (!ledgerFilters.search || t.itemName.toLowerCase().includes(ledgerFilters.search.toLowerCase()) || (t.project||"").toLowerCase().includes(ledgerFilters.search.toLowerCase()) || (t.department||"").toLowerCase().includes(ledgerFilters.search.toLowerCase())) &&
+                   (ledgerFilters.type==="all" || t.type===ledgerFilters.type) &&
+                   (ledgerFilters.item==="all" || t.itemName===ledgerFilters.item) &&
+                   (ledgerFilters.project==="all" || t.project===ledgerFilters.project) &&
+                   (ledgerFilters.department==="all" || t.department===ledgerFilters.department);
+        });
+        document.getElementById("filteredCountSpan").innerText = filtered.length;
+        document.getElementById("ledgerInfoText").innerHTML = filtered.length === transactions.length ? "All transactions" : `Filtered: ${filtered.length}`;
+        let tbody = document.getElementById("ledgerTableBody");
+        if(!filtered.length){ tbody.innerHTML='<tr><td colspan="8" class="text-center py-4">No records</td></tr>'; document.getElementById("ledgerTableFooter").innerHTML=""; return; }
+        tbody.innerHTML = "";
+        filtered.forEach(t => { tbody.innerHTML += `<tr><td>${t.date}</td><td class="fw-semibold">${escapeHtml(t.itemName)}</td><td><span class="${t.type==='IN'?'badge-in':'badge-out'}">${t.type}</span></td><td>${t.quantity}</td><td>${escapeHtml(t.project||'-')}</td><td>${escapeHtml(t.department||'-')}</td><td class="fw-bold">${t.runningBalance}</td><td><i class="bi bi-pencil-square action-icon text-primary" data-id="${t.id}" data-action="edit"></i> <i class="bi bi-trash3 action-icon text-danger" data-id="${t.id}" data-action="delete"></i></td></tr>`; });
+        let totalInFiltered = filtered.filter(t=>t.type==="IN").reduce((s,t)=>s+t.quantity,0);
+        let totalOutFiltered = filtered.filter(t=>t.type==="OUT").reduce((s,t)=>s+t.quantity,0);
+        let balanceSum = filtered.reduce((s,t)=> s + (t.type==="IN"? t.quantity : -t.quantity), 0);
+        let footer = `<tr class="total-row"><td colspan="3" class="text-end fw-bold">TOTALS:</td><td class="fw-bold">IN: ${totalInFiltered} | OUT: ${totalOutFiltered}</td><td colspan="2"></td><td class="fw-bold bg-light">Net: ${balanceSum}</td><td></td></tr>`;
+        document.getElementById("ledgerTableFooter").innerHTML = footer;
+        attachLedgerEvents();
+    }
+    function attachLedgerEvents(){ document.querySelectorAll('[data-action="edit"]').forEach(el=>el.addEventListener('click',()=>editTransaction(parseInt(el.dataset.id)))); document.querySelectorAll('[data-action="delete"]').forEach(el=>el.addEventListener('click',()=>{if(confirm("Delete transaction?")) deleteTransaction(parseInt(el.dataset.id));})); }
+    function deleteTransaction(id){ transactions=transactions.filter(t=>t.id!==id); saveAllData(); fullRefresh(); }
+    function editTransaction(id){ let t=transactions.find(t=>t.id===id); if(t){ document.getElementById("transDate").value=t.date; document.getElementById("transItem").value=t.itemName; document.getElementById("transType").value=t.type; document.getElementById("transQty").value=t.quantity; document.getElementById("transProject").value=t.project||""; document.getElementById("transDept").value=t.department||""; document.getElementById("transRemark").value=t.remarks||""; document.getElementById("transactionForm").dataset.editId=id; new bootstrap.Modal(document.getElementById('addTransactionModal')).show(); } }
+    function saveTransaction(e){ e.preventDefault(); let date=document.getElementById("transDate").value, item=document.getElementById("transItem").value, type=document.getElementById("transType").value, qty=parseInt(document.getElementById("transQty").value), proj=document.getElementById("transProject").value, dept=document.getElementById("transDept").value, remarks=document.getElementById("transRemark").value; if(!date||!item||!qty){alert("Required fields"); return;} let form=document.getElementById("transactionForm"); let editId=form.dataset.editId?parseInt(form.dataset.editId):null; if(editId){ let idx=transactions.findIndex(t=>t.id===editId); if(idx!==-1) transactions[idx]={...transactions[idx],date,itemName:item,type,quantity:qty,project:proj,department:dept,remarks}; delete form.dataset.editId; } else { transactions.push({id:nextId++,date,itemName:item,type,quantity:qty,project:proj,department:dept,remarks}); } saveAllData(); bootstrap.Modal.getInstance(document.getElementById('addTransactionModal')).hide(); document.getElementById("transactionForm").reset(); fullRefresh(); }
+    
+    // Master CRUD helpers
+    function refreshDropdowns(){ /* populate filters & modals */ updateSelects(); }
+    function updateSelects(){
+        let itemFilter=document.getElementById("itemFilterLedger"); if(itemFilter){ let old=itemFilter.value; itemFilter.innerHTML='<option value="all">All Items</option>'; masterItems.forEach(i=>itemFilter.innerHTML+=`<option value="${escapeHtml(i)}">${escapeHtml(i)}</option>`); if(masterItems.includes(old)) itemFilter.value=old; else itemFilter.value='all'; }
+        let transItem=document.getElementById("transItem"); if(transItem){ transItem.innerHTML='<option value="">Select Item</option>'; masterItems.forEach(i=>transItem.innerHTML+=`<option value="${escapeHtml(i)}">${escapeHtml(i)}</option>`); }
+        let projFilter=document.getElementById("projectFilter"); if(projFilter){ let old=projFilter.value; projFilter.innerHTML='<option value="all">All Projects</option>'; masterProjects.forEach(p=>projFilter.innerHTML+=`<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`); if(masterProjects.includes(old)) projFilter.value=old; else projFilter.value='all'; }
+        let deptFilter=document.getElementById("deptFilterSelect"); if(deptFilter){ let old=deptFilter.value; deptFilter.innerHTML='<option value="all">All Depts</option>'; masterDepartments.forEach(d=>deptFilter.innerHTML+=`<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`); if(masterDepartments.includes(old)) deptFilter.value=old; else deptFilter.value='all'; }
+        let modalProj=document.getElementById("transProject"); if(modalProj){ modalProj.innerHTML='<option value="">-- Select Project --</option>'; masterProjects.forEach(p=>modalProj.innerHTML+=`<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`); }
+        let modalDept=document.getElementById("transDept"); if(modalDept){ modalDept.innerHTML='<option value="">-- Select Dept --</option>'; masterDepartments.forEach(d=>modalDept.innerHTML+=`<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`); }
+    }
+    
+    function computeItemBalances() {
+        let map = new Map();
+        masterItems.forEach(item => map.set(item, { in:0, out:0 }));
+        transactions.forEach(t => { if (!map.has(t.itemName)) map.set(t.itemName, { in:0, out:0 }); let d = map.get(t.itemName); if(t.type==="IN") d.in += t.quantity; else d.out += t.quantity; });
+        return Array.from(map.entries()).map(([item,vals]) => ({ item, balance: vals.in - vals.out, in: vals.in, out: vals.out }));
+    }
+    
+    function renderMasterCatalogs() {
+        let itemsContainer=document.getElementById("masterItemsList"); itemsContainer.innerHTML="";
+        masterItems.forEach(item=>{ itemsContainer.innerHTML+=`<tr><td><i class="bi bi-box-seam me-2"></i>${escapeHtml(item)}</td><td class="text-end"><i class="bi bi-pencil action-icon text-warning" onclick="openEditItemModal('${escapeHtml(item)}')"></i> <i class="bi bi-trash action-icon text-danger" onclick="deleteMasterItem('${escapeHtml(item)}')"></i></td></tr>`; });
+        let projContainer=document.getElementById("masterProjectsList"); projContainer.innerHTML="";
+        masterProjects.forEach(proj=>{ projContainer.innerHTML+=`<tr><td><i class="bi bi-building me-2"></i>${escapeHtml(proj)}</td><td class="text-end"><i class="bi bi-pencil action-icon text-warning" onclick="editProjectPrompt('${escapeHtml(proj)}')"></i> <i class="bi bi-trash action-icon text-danger" onclick="deleteProjectItem('${escapeHtml(proj)}')"></i></td></tr>`; });
+        let deptContainer=document.getElementById("masterDeptsList"); deptContainer.innerHTML="";
+        masterDepartments.forEach(dept=>{ deptContainer.innerHTML+=`<tr><td><i class="bi bi-diagram-3 me-2"></i>${escapeHtml(dept)}</td><td class="text-end"><i class="bi bi-pencil action-icon text-warning" onclick="editDeptPrompt('${escapeHtml(dept)}')"></i> <i class="bi bi-trash action-icon text-danger" onclick="deleteDeptItem('${escapeHtml(dept)}')"></i></td></tr>`; });
+        refreshDropdowns();
+    }
+    window.deleteMasterItem=(n)=>{ if(confirm(`Delete "${n}"?`)){ masterItems=masterItems.filter(i=>i!==n); transactions=transactions.filter(t=>t.itemName!==n); saveAllData(); fullRefresh(); }};
+    window.openEditItemModal=(old)=>{ document.getElementById("editItemNameInput").value=old; document.getElementById("editItemOriginal").value=old; new bootstrap.Modal(document.getElementById('editItemMasterModal')).show(); };
+    window.confirmEditItem=()=>{ let newName=document.getElementById("editItemNameInput").value.trim(); let old=document.getElementById("editItemOriginal").value; if(newName && newName!==old && !masterItems.includes(newName)){ masterItems=masterItems.map(i=>i===old?newName:i); transactions=transactions.map(t=>t.itemName===old?{...t,itemName:newName}:t); saveAllData(); fullRefresh(); bootstrap.Modal.getInstance(document.getElementById('editItemMasterModal')).hide(); } else if(newName===old){ bootstrap.Modal.getInstance(document.getElementById('editItemMasterModal')).hide(); } else alert("Invalid or duplicate"); };
+    window.deleteProjectItem=(p)=>{ if(confirm(`Delete project "${p}"?`)){ masterProjects=masterProjects.filter(pr=>pr!==p); transactions=transactions.map(t=>t.project===p?{...t,project:""}:t); saveAllData(); fullRefresh(); }};
+    window.editProjectPrompt=(old)=>{ let newVal=prompt("Edit project:",old); if(newVal && newVal!==old && !masterProjects.includes(newVal)){ masterProjects=masterProjects.map(p=>p===old?newVal:p); transactions=transactions.map(t=>t.project===old?{...t,project:newVal}:t); saveAllData(); fullRefresh(); }};
+    window.deleteDeptItem=(d)=>{ if(confirm(`Delete dept "${d}"?`)){ masterDepartments=masterDepartments.filter(dp=>dp!==d); transactions=transactions.map(t=>t.department===d?{...t,department:""}:t); saveAllData(); fullRefresh(); }};
+    window.editDeptPrompt=(old)=>{ let newVal=prompt("Edit department:",old); if(newVal && newVal!==old && !masterDepartments.includes(newVal)){ masterDepartments=masterDepartments.map(d=>d===old?newVal:d); transactions=transactions.map(t=>t.department===old?{...t,department:newVal}:t); saveAllData(); fullRefresh(); }};
+    function addNewMasterItem(){ let name=document.getElementById("newItemName").value.trim(); if(name && !masterItems.includes(name)){ masterItems.push(name); saveAllData(); fullRefresh(); document.getElementById("newItemName").value=""; bootstrap.Modal.getInstance(document.getElementById('addItemMasterModal')).hide(); } else alert("Duplicate/empty"); }
+    function addNewProject(){ let name=document.getElementById("newProjectName").value.trim(); if(name && !masterProjects.includes(name)){ masterProjects.push(name); saveAllData(); fullRefresh(); document.getElementById("newProjectName").value=""; bootstrap.Modal.getInstance(document.getElementById('addProjectModal')).hide(); } else alert("Duplicate/empty"); }
+    function addNewDept(){ let name=document.getElementById("newDeptName").value.trim(); if(name && !masterDepartments.includes(name)){ masterDepartments.push(name); saveAllData(); fullRefresh(); document.getElementById("newDeptName").value=""; bootstrap.Modal.getInstance(document.getElementById('addDeptModal')).hide(); } else alert("Duplicate/empty"); }
+    
+    function renderSummaryAndCharts(){
+        let balances = computeItemBalances();
+        let totalUnits = balances.reduce((s,b)=>s+Math.max(0,b.balance),0);
+        document.getElementById("summaryTotalUnits").innerText=totalUnits;
+        document.getElementById("avgBalancePerItem").innerText=(totalUnits/balances.length).toFixed(1);
+        document.getElementById("criticalItemsCount").innerText=balances.filter(b=>b.balance<=10 && b.balance>=0).length;
+        document.getElementById("healthyItemsCount").innerText=balances.filter(b=>b.balance>=50).length;
+        let tableBody=document.getElementById("summaryTableBody"); tableBody.innerHTML="";
+        balances.forEach(b=>{ let badge=b.balance<=0?'<span class="badge bg-danger">Critical</span>':(b.balance<20?'<span class="badge bg-warning text-dark">Low</span>':'<span class="badge bg-success">Good</span>'); tableBody.innerHTML+=`<tr><td class="fw-semibold">${escapeHtml(b.item)}</td><td>${b.in}</td><td>${b.out}</td><td class="fw-bold">${b.balance}</td><td>${badge}</td></tr>`; });
+        Chart.register(ChartDataLabels);
+        let posItems = balances.filter(b=>b.balance>=0).map(b=>b.item);
+        let posVals = balances.filter(b=>b.balance>=0).map(b=>b.balance);
+        if(window.pieChart) window.pieChart.destroy();
+        window.pieChart = new Chart(document.getElementById('stockBalancePieChart'), { type: 'pie', data: { labels: posItems, datasets: [{ data: posVals, backgroundColor: ['#0d6efd','#20c997','#ffc107','#dc3545','#6f42c1','#fd7e14','#0dcaf0','#198754'] }] }, options: { responsive: true, plugins: { datalabels: { formatter: (value, ctx) => { let total = ctx.chart.data.datasets[0].data.reduce((a,b)=>a+b,0); let percent = ((value/total)*100).toFixed(1); return `${value} (${percent}%)`; }, color: '#fff', backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 12, padding: 4 }, legend: { position: 'right' } } } });
+        let healthStats=[balances.filter(b=>b.balance<=10).length, balances.filter(b=>b.balance>10 && b.balance<=50).length, balances.filter(b=>b.balance>50).length];
+        if(window.healthChart) window.healthChart.destroy();
+        window.healthChart = new Chart(document.getElementById('stockHealthDoughnutChart'), { type: 'doughnut', data: { labels: ['Critical (≤10)', 'Medium (11-50)', 'Healthy (>50)'], datasets: [{ data: healthStats, backgroundColor: ['#e6645c','#f39c12','#2ecc71'] }] }, options: { responsive: true, plugins: { datalabels: { formatter: (val) => `${val} items`, color: '#fff', backgroundColor: '#333', borderRadius: 12, padding: 4 }, legend: { position: 'bottom' } } } });
+        let top5 = [...balances].filter(b=>b.balance>0).sort((a,b)=>b.balance-a.balance).slice(0,5);
+        if(window.topChart) window.topChart.destroy();
+        window.topChart = new Chart(document.getElementById('topItemsHorizontalChart'), { type: 'bar', data: { labels: top5.map(t=>t.item), datasets: [{ label: 'Current Balance (Units)', data: top5.map(t=>t.balance), backgroundColor: '#0d6efd' }] }, options: { indexAxis: 'y', responsive: true, plugins: { datalabels: { anchor: 'end', align: 'right', formatter: (val) => `${val} units`, color: '#0d6efd' } }, scales: { x: { title: { display: true, text: 'Stock Quantity' } } } } });
+    }
+    
+    function exportToExcel() { let wsData = [["Date","Item Name","Type","Quantity","Project","Department","Remarks"]]; transactions.forEach(t=>{ wsData.push([t.date,t.itemName,t.type,t.quantity,t.project||"",t.department||"",t.remarks||""]); }); let ws = XLSX.utils.aoa_to_sheet(wsData); let wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "WDIO_Stock_Ledger"); XLSX.writeFile(wb, `WDIO_Inventory_${new Date().toISOString().slice(0,19)}.xlsx`); }
+    function importExcel(file) { let reader = new FileReader(); reader.onload = function(e) { let data = new Uint8Array(e.target.result); let workbook = XLSX.read(data, {type: 'array'}); let sheet = workbook.Sheets[workbook.SheetNames[0]]; let rows = XLSX.utils.sheet_to_json(sheet, {header:1, defval:""}); if(rows.length>1){ let newTrans = []; let maxId = Math.max(...transactions.map(t=>t.id),0); for(let i=1;i<rows.length;i++){ let row=rows[i]; if(row[0] && row[1]){ newTrans.push({ id: maxId + i, date: row[0], itemName: row[1], type: row[2], quantity: parseInt(row[3])||0, project: row[4]||"", department: row[5]||"", remarks: row[6]||"" }); } } if(newTrans.length) transactions = [...transactions, ...newTrans]; nextId = Math.max(...transactions.map(t=>t.id),0)+1; saveAllData(); fullRefresh(); alert(`Imported ${newTrans.length} transactions.`); } }; reader.readAsArrayBuffer(file); }
+    async function exportToPDF() { const element = document.getElementById("ledgerPane"); const canvas = await html2canvas(element, { scale: 2 }); const imgData = canvas.toDataURL('image/png'); const { jsPDF } = window.jspdf; const pdf = new jsPDF('l', 'mm', 'a4'); const imgWidth = 280; const imgHeight = canvas.height * imgWidth / canvas.width; pdf.addImage(imgData, 'PNG', 10, 10, imgWidth, imgHeight); pdf.save(`WDIO_Ledger_${new Date().toISOString().slice(0,10)}.pdf`); }
+    
+    function fullRefresh(){ updateKPIs(); renderLedgerWithTotals(); renderMasterCatalogs(); renderSummaryAndCharts(); saveAllData(); }
+    function escapeHtml(s){ if(!s) return ""; return s.replace(/[&<>]/g, function(m){ if(m==='&') return '&amp;'; if(m==='<') return '&lt;'; if(m==='>') return '&gt;'; return m;}); }
+    
+    // Event binding
+    document.getElementById("searchLedger")?.addEventListener("input",(e)=>{ ledgerFilters.search=e.target.value; fullRefresh(); });
+    document.getElementById("typeFilter")?.addEventListener("change",(e)=>{ ledgerFilters.type=e.target.value; renderLedgerWithTotals(); updateKPIs(); });
+    document.getElementById("itemFilterLedger")?.addEventListener("change",(e)=>{ ledgerFilters.item=e.target.value; fullRefresh(); });
+    document.getElementById("projectFilter")?.addEventListener("change",(e)=>{ ledgerFilters.project=e.target.value; renderLedgerWithTotals(); updateKPIs(); });
+    document.getElementById("deptFilterSelect")?.addEventListener("change",(e)=>{ ledgerFilters.department=e.target.value; renderLedgerWithTotals(); updateKPIs(); });
+    document.getElementById("resetLedgerBtn")?.addEventListener("click",()=>{ ledgerFilters={search:"",type:"all",item:"all",project:"all",department:"all"}; document.getElementById("searchLedger").value=""; document.getElementById("typeFilter").value="all"; document.getElementById("itemFilterLedger").value="all"; document.getElementById("projectFilter").value="all"; document.getElementById("deptFilterSelect").value="all"; fullRefresh(); });
+    document.getElementById("transactionForm")?.addEventListener("submit",saveTransaction);
+    document.getElementById("confirmAddItemBtn")?.addEventListener("click",addNewMasterItem);
+    document.getElementById("confirmAddProjectBtn")?.addEventListener("click",addNewProject);
+    document.getElementById("confirmAddDeptBtn")?.addEventListener("click",addNewDept);
+    document.getElementById("confirmEditItemBtn")?.addEventListener("click",()=>{ window.confirmEditItem(); });
+    document.getElementById("exportExcelBtn")?.addEventListener("click",exportToExcel);
+    document.getElementById("exportPdfBtn")?.addEventListener("click",exportToPDF);
+    document.getElementById("importExcelTrigger")?.addEventListener("click",()=>document.getElementById("importExcelFile").click());
+    document.getElementById("importExcelFile")?.addEventListener("change",(e)=>{ if(e.target.files.length) importExcel(e.target.files[0]); e.target.value=''; });
+    document.getElementById("resetDbBtn")?.addEventListener("click",resetToSampleData);
+    
+    // initialize
+    loadFromLocalStorage();
+    fullRefresh();
+    document.getElementById("transDate").valueAsDate = new Date();
+</script>
+</body>
+</html>
